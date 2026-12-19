@@ -30,6 +30,17 @@
   // The Google runtime can derive its own URL despite an explicit page_location.
   // Fail closed on unregistered query strings or fragment text.
   let eligible = !location.hash;
+  // Only exact four-field social links for this published guide may pass.
+  const guides = ["aging-parents-living-alone", "parent-falls-alone", "care-without-cameras", "phone-inactivity-alert", "android-fall-detection", "living-alone-checklist", "medical-alert-alternatives", "long-distance-caregiving", "android-emergency-sos", "privacy-friendly-safety-apps", "older-adult-falls-alone", "loss-of-consciousness-while-alone"];
+  const slug = guides.find(name => location.pathname === '/lifeguardian-site/guides/' + name + '/');
+  if (slug && ['facebook', 'x', 'youtube', 'tiktok'].includes(incoming.get('utm_source')) &&
+      incoming.get('utm_medium') === 'social' && incoming.get('utm_campaign') === 'safety_health' &&
+      incoming.get('utm_content') === slug) {
+    campaigns.utm_source = [incoming.get('utm_source')];
+    campaigns.utm_medium = ['social'];
+    campaigns.utm_campaign = ['safety_health'];
+    campaigns.utm_content = [slug];
+  }
   const seen = new Set();
   for (const [name, value] of incoming) {
     if (seen.has(name) || !Object.hasOwn(campaigns, name) || !campaigns[name].includes(value)) eligible = false;

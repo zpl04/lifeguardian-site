@@ -39,11 +39,11 @@ test('accept sends one sanitized view and only the intended Play event',()=>{
   b.click(play.replace('lifeguardian','another'));
   b.click(play);
   assert.equal(b.scripts.length,1);
-  assert.deepEqual(b.events(),['page_view','google_play_download_click']);
+  assert.deepEqual(b.events(),['google_play_download_click']);
   const configs=b.window.dataLayer.filter(x=>x[0]==='config');
   assert.equal(configs.length,1);
   const args=configs[0][2];
-  assert.equal(args.send_page_view,false);
+  assert.equal(args.send_page_view,true);
   assert.equal(args.page_location,'https://zpl04.github.io/lifeguardian-site/?utm_source=ageinplacetech');
   assert.equal(args.page_referrer,'');
 });
@@ -52,7 +52,7 @@ test('withdrawal disables the loaded tag before reload and suppresses later clic
   b.handlers['[data-analytics-reject]click']();
   b.click(play);
   assert.equal(b.window['ga-disable-G-C91W80LP88'],true);
-  assert.deepEqual(b.events(),['page_view']);
+  assert.deepEqual(b.events(),[]);
   assert.equal(b.reloads(),1);
   assert.ok(b.cookies.some(x=>x.startsWith('lgsite_ga=; Max-Age=0')));
   assert.equal(browser(b.storage).scripts.length,0);
@@ -67,7 +67,7 @@ test('unknown queries and detailed external referrers block the tag even with co
 const root='https://zpl04.github.io/lifeguardian-site/';
 const accepted=new Map([[pref,'accepted']]);
 const medium=root+'guides/?utm_source=medium&utm_medium=referral&utm_campaign=senior_safety&utm_content=older_adult_falls_alone';
-const context=b=>b.window.dataLayer.find(x=>x[0]==='event' && x[1]==='page_view')[2];
+const context=b=>b.window.dataLayer.find(x=>x[0]==='config')[2];
 
 test('direct, Medium and known article referrers preserve one view and safe attribution',()=>{
   assert.equal(context(browser(accepted,root)).page_location,root);

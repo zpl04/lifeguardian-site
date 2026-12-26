@@ -122,12 +122,11 @@
     tag('consent', 'update', {...ads, analytics_storage: 'granted'});
     tag('js', new Date());
     tag('config', id, {
-      ...context, send_page_view: false, allow_google_signals: false,
+      ...context, send_page_view: true, allow_google_signals: false,
       allow_ad_personalization_signals: false, cookie_prefix: prefix,
       cookie_domain: 'none', cookie_path: '/lifeguardian-site/',
       cookie_flags: 'SameSite=Lax;Secure'
     });
-    tag('event', 'page_view', {...context, send_to: id});
     const script = document.createElement('script');
     script.async = true;
     script.referrerPolicy = 'no-referrer';

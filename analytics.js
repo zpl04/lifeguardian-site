@@ -19,54 +19,99 @@
   };
   window[disabled] = true;
 
-  // Only registered campaign tokens are forwarded; never send arbitrary queries or hashes.
-  const campaigns = {
-    utm_source: ['ageinplacetech'],
-    utm_medium: ['referral'],
-    utm_campaign: ['press_release_20261119']
-  };
-  const page = new URL(location.pathname, location.origin);
-  const incoming = new URLSearchParams(location.search);
-  // The Google runtime can derive its own URL despite an explicit page_location.
-  // Fail closed on unregistered query strings or fragment text.
-  let eligible = !location.hash;
-  // Only exact four-field social links for this published guide may pass.
-  const guides = ["aging-parents-living-alone", "parent-falls-alone", "care-without-cameras", "phone-inactivity-alert", "android-fall-detection", "living-alone-checklist", "medical-alert-alternatives", "long-distance-caregiving", "android-emergency-sos", "privacy-friendly-safety-apps", "older-adult-falls-alone", "loss-of-consciousness-while-alone"];
-  const slug = guides.find(name => location.pathname === '/lifeguardian-site/guides/' + name + '/');
-  if (slug && ['facebook', 'x', 'youtube', 'tiktok'].includes(incoming.get('utm_source')) &&
-      incoming.get('utm_medium') === 'social' && incoming.get('utm_campaign') === 'safety_health' &&
-      incoming.get('utm_content') === slug) {
-    campaigns.utm_source = [incoming.get('utm_source')];
-    campaigns.utm_medium = ['social'];
-    campaigns.utm_campaign = ['safety_health'];
-    campaigns.utm_content = [slug];
+  const root = '/lifeguardian-site/';
+  const guides = ['aging-parents-living-alone', 'parent-falls-alone', 'care-without-cameras',
+    'phone-inactivity-alert', 'android-fall-detection', 'living-alone-checklist',
+    'medical-alert-alternatives', 'long-distance-caregiving', 'android-emergency-sos',
+    'privacy-friendly-safety-apps', 'older-adult-falls-alone', 'loss-of-consciousness-while-alone'];
+  const publicPaths = new Set([root, root + 'privacy.html', root + 'guides/',
+    ...guides.map(slug => root + 'guides/' + slug + '/')]);
+  const publicOrigins = new Set(['https://medium.com', 'https://www.ageinplacetech.com',
+    'https://ageinplacetech.com', 'https://www.facebook.com', 'https://l.facebook.com',
+    'https://m.facebook.com', 'https://facebook.com', 'https://www.youtube.com',
+    'https://youtube.com', 'https://www.tiktok.com', 'https://x.com', 'https://t.co',
+    'https://www.google.com', 'https://www.bing.com']);
+  const publicFragments = new Set(['#top', '#main', '#protection', '#setup', '#guides',
+    '#questions', '#film', '#download', '#inactivity', '#sos', '#website-analytics',
+    '#read', '#sensitivity', '#timing', '#sleep']);
+
+  function canonicalPath(path) {
+    return path.endsWith('/index.html') ? path.slice(0, -'index.html'.length) : path;
   }
-  const seen = new Set();
-  for (const [name, value] of incoming) {
-    if (seen.has(name) || !Object.hasOwn(campaigns, name) || !campaigns[name].includes(value)) eligible = false;
-    seen.add(name);
+
+  function campaignFor(url, path) {
+    const fields = [...url.searchParams];
+    const incoming = new Map(fields);
+    if (incoming.size !== fields.length) return null;
+    const source = incoming.get('utm_source');
+    if (!fields.length) return incoming;
+    if (path === root && source === 'ageinplacetech' &&
+        fields.every(([k, v]) => ({utm_source: 'ageinplacetech', utm_medium: 'referral',
+          utm_campaign: 'press_release_20261119'})[k] === v)) return incoming;
+    if (incoming.size !== 4) return null;
+    const medium = incoming.get('utm_medium');
+    const campaign = incoming.get('utm_campaign');
+    const content = incoming.get('utm_content');
+    if (path === root + 'guides/' && source === 'medium' && medium === 'referral' &&
+        campaign === 'senior_safety' && content === 'older_adult_falls_alone') return incoming;
+    if (guides.includes(content) && path === root + 'guides/' + content + '/' &&
+        ['facebook', 'x', 'youtube', 'tiktok'].includes(source) &&
+        medium === 'social' && campaign === 'safety_health') return incoming;
+    return null;
   }
-  for (const [name, allowed] of Object.entries(campaigns)) {
-    if (allowed.includes(incoming.get(name))) page.searchParams.set(name, incoming.get(name));
+
+  function safeFragment(hash, path) {
+    if (!hash || publicFragments.has(hash)) return true;
+    // Article anchor names contain only the fixed prefix and a small section number.
+    return path.startsWith(root + 'guides/') && /^#(?:part|ref)-[1-9][0-9]?$/.test(hash);
   }
-  let referrer = '';
-  try {
-    const from = new URL(document.referrer);
-    if (!/^https?:$/.test(from.protocol) || from.username || from.password ||
-        from.hash || (from.origin !== location.origin && (from.pathname !== '/' || from.search))) {
-      eligible = false;
-    } else if (from.origin === location.origin && (from.search ||
-        !['/', '/lifeguardian-site/', '/lifeguardian-site/index.html', '/lifeguardian-site/privacy.html'].includes(from.pathname))) {
-      eligible = false;
-    } else referrer = from.origin + '/';
-  } catch { /* no referrer */ }
+
+  function safeReferrer(value) {
+    if (!value) return '';
+    try {
+      const from = new URL(value);
+      if (from.username || from.password || !/^https?:$/.test(from.protocol)) return null;
+      if (from.origin === location.origin) {
+        const path = canonicalPath(from.pathname);
+        if (path === '/' && !from.search && !from.hash) return from.origin + '/';
+        if (publicPaths.has(path) && safeFragment(from.hash, path) && campaignFor(from, path))
+          return from.origin + path;
+      } else if (publicOrigins.has(from.origin) && from.pathname === '/' && !from.hash && !from.search) {
+        return from.origin + '/';
+      }
+    } catch { /* Ambiguous referrers cannot be safely forwarded. */ }
+    return null;
+  }
+
+  const here = new URL(location.href);
+  const path = canonicalPath(here.pathname);
+  const fields = campaignFor(here, path);
+  const referrer = safeReferrer(document.referrer);
+  // The vendor script can inspect the real document. Fail closed when that
+  // document could expose an unverified URL, even with explicit event parameters.
+  const eligible = publicPaths.has(path) && fields !== null &&
+    referrer !== null && safeFragment(here.hash, path);
+  const page = new URL(path, here.origin);
+  for (const [name, value] of fields || []) page.searchParams.set(name, value);
   const context = {
-    page_location: page.href, page_referrer: referrer,
-    page_title: page.pathname.endsWith('/privacy.html') ? 'LifeGuardian Privacy Policy' : 'LifeGuardian Website'
+    page_location: page.href, page_referrer: referrer || '',
+    page_title: path.endsWith('/privacy.html') ? 'LifeGuardian Privacy Policy' :
+      path === root ? 'LifeGuardian Website' : document.title
   };
+  for (const [field, value] of fields || []) {
+    const destination = field === 'utm_campaign' ? 'campaign_name' : field.replace('utm_', 'campaign_');
+    context[destination] = value;
+  }
+  function canMeasure() {
+    return eligible && safeFragment(location.hash, path);
+  }
+  // Run before the vendor script registers any history listeners.
+  window.addEventListener('hashchange', () => {
+    if (!canMeasure()) window[disabled] = true;
+  });
   const tag = function () { window.dataLayer.push(arguments); };
   function start() {
-    if (!eligible) return;
+    if (!canMeasure()) return;
     window[disabled] = false;
     if (loaded) return;
     loaded = true;
@@ -77,11 +122,12 @@
     tag('consent', 'update', {...ads, analytics_storage: 'granted'});
     tag('js', new Date());
     tag('config', id, {
-      ...context, send_page_view: true, allow_google_signals: false,
+      ...context, send_page_view: false, allow_google_signals: false,
       allow_ad_personalization_signals: false, cookie_prefix: prefix,
       cookie_domain: 'none', cookie_path: '/lifeguardian-site/',
       cookie_flags: 'SameSite=Lax;Secure'
     });
+    tag('event', 'page_view', {...context, send_to: id});
     const script = document.createElement('script');
     script.async = true;
     script.referrerPolicy = 'no-referrer';
@@ -136,9 +182,10 @@
     if (!panel.hidden) panel.querySelector('button').focus();
   });
   document.addEventListener('click', event => {
-    if (choice !== 'accepted' || stored() !== 'accepted' || window[disabled] || !loaded) return;
+    if (choice !== 'accepted' || stored() !== 'accepted' || window[disabled] || !loaded || !canMeasure()) return;
     const anchor = event.target.closest?.('a[href]');
     if (!anchor) return;
+    if (event.defaultPrevented) return;
     const url = new URL(anchor.href);
     if (url.origin !== 'https://play.google.com' || url.pathname !== '/store/apps/details' ||
         url.searchParams.get('id') !== 'com.zplstudio.lifeguardian') return;

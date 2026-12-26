@@ -421,3 +421,30 @@ dialog .text-link { font-size:13px; }
   html,* { scroll-behavior:auto!important; transition:none!important; animation:none!important; }
   .button:hover,.phone-capture:hover,.capture-button:hover { transform:none; }
 }
+
+/* Approved homepage introduction. Existing feature sections retain their layout. */
+.hero h1 { font-size: clamp(46px, 5vw, 84px); }
+.hero-subtitle { max-width: 32ch; }
+.brand-story {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: clamp(24px, 5vw, 76px);
+  border-block: 1px solid var(--line);
+  padding-block: clamp(36px, 7vw, 96px);
+  margin-block: clamp(32px, 6vw, 82px);
+}
+.brand-story h2 {
+  max-width: 14ch;
+  font: 400 clamp(32px, 4.2vw, 60px)/1.06 var(--serif);
+}
+.brand-story-copy { max-width: 64ch; font-size: clamp(18px, 1.45vw, 22px); line-height: 1.65; }
+.brand-story-copy p + p { margin-top: 1em; }
+.brand-story-copy .brand-conditions { color: var(--muted); font-size: 0.83em; }
+@media (max-width: 650px) {
+  .hero h1 { font-size: clamp(37px, 10.5vw, 61px); }
+  .hero .hero-subtitle { order: 2; }
+  .hero .hero-actions { order: 3; }
+  .hero .hero-facts { order: 4; }
+  .hero .hero-image { order: 5; }
+  .brand-story { grid-template-columns: minmax(0, 1fr); }
+}

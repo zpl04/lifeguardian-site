@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const code=fs.readFileSync(new URL('../analytics.js', 'file:'+__filename),'utf8');
 const pref='lifeguardian.website.analytics.v1';
 function browser(storage=new Map(), href='https://zpl04.github.io/lifeguardian-site/?utm_source=ageinplacetech',
-    referrer='') {
+    referrer='', storageFails=false, historyFails=false) {
   const scripts=[], handlers={}, cookies=[];
   let reloads=0;
   const location=new URL(href);
@@ -17,9 +17,14 @@ function browser(storage=new Map(), href='https://zpl04.github.io/lifeguardian-s
     referrer,createElement:()=>({}),
     head:{append:s=>scripts.push(s.src)},get cookie(){return 'lgsite_ga=existing';},set cookie(x){cookies.push(x);}};
   const window=el('win');
-  vm.runInNewContext(code,{window,document:doc,location,URL,URLSearchParams,
-    localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});
-  return {scripts,handlers,window,cookies,storage,reloads:()=>reloads,
+  const history={state:{saved:true},replaceState(state,_,href){
+    assert.deepEqual(state,{saved:true});
+    if(historyFails)throw new Error('blocked');
+    location.href=href;
+  }};
+  vm.runInNewContext(code,{window,document:doc,location,history,URL,URLSearchParams,
+    localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>{if(storageFails)throw new Error('blocked');return storage.set(k,v)}}});
+  return {scripts,handlers,window,cookies,storage,location,reloads:()=>reloads,
     events:()=>Array.from(window.dataLayer||[]).filter(x=>x[0]==='event').map(x=>x[1]),
     click:href=>handlers.docclick({target:{closest:()=>({href})}})};
 }
@@ -102,4 +107,52 @@ test('only public page paths and anchors may be measured',()=>{
     assert.equal(browser(accepted,url).scripts.length,0);
   assert.equal(browser(accepted,root,root+'guides/?email=test').scripts.length,0);
   assert.equal(browser(accepted,root,'https://medium.com/private?value=test').scripts.length,0);
+});
+
+test('fixed test campaign, ChatGPT, optional content and verified search origin',()=>{
+  const dev=root+'?utm_source=developer_test&utm_medium=manual&utm_campaign=ga4_verify_20261226';
+  assert.equal(context(browser(accepted,dev)).campaign_name,'ga4_verify_20261226');
+  assert.equal(context(browser(accepted,root+'?utm_source=chatgpt.com','https://chatgpt.com/')).campaign_source,'chatgpt.com');
+  for(const origin of ['https://www.google.co.uk','https://www.google.ca','https://www.google.com.au'])
+    assert.equal(context(browser(accepted,root,origin+'/')).page_referrer,origin+'/');
+  assert.equal(context(browser(accepted,medium.replace('&utm_content=older_adult_falls_alone',''))).campaign_content,undefined);
+  const social=root+'guides/parent-falls-alone/?utm_source=x&utm_medium=social&utm_campaign=safety_health';
+  assert.equal(context(browser(accepted,social)).campaign_source,'x');
+  assert.equal(context(browser(accepted,social)).campaign_content,undefined);
+  for(const unsafe of [dev+'&utm_content=personal',dev+'&gtm_debug=1',dev+'&_dbg=1',
+    dev.replace('manual','private'),root+'?utm_source=google',root+'?utm_source=chatgpt.com&utm_campaign=private'])
+    assert.equal(browser(accepted,unsafe).scripts.length,0);
+});
+
+test('known click IDs require real URL cleanup before loading; anchor and consent are preserved',()=>{
+  const tagged=medium+'&fbclid=local_TEST&gclid=local-test#read';
+  const b=browser(new Map(),tagged);
+  assert.equal(b.location.href,tagged);
+  assert.equal(b.scripts.length,0);
+  b.handlers['[data-analytics-accept]click']();
+  assert.equal(b.location.href,medium+'#read');
+  assert.equal(context(b).page_location,medium);
+  assert.equal(b.scripts.length,1);
+  assert.equal(browser(accepted,tagged,'',false,true).scripts.length,0);
+  assert.equal(browser(accepted,medium,tagged).scripts.length,0);
+  for(const query of ['fbclid=%2Bphone','fbclid=a&fbclid=b','gclid='+ 'x'.repeat(513),
+    'utm_source=%65mail%40example.com','utm_source='+ 'x'.repeat(1800), 'token=local','extra=12.34%2C45.67'])
+    assert.equal(browser(accepted,root+'?'+query).scripts.length,0);
+});
+
+test('storage failure, cross-tab sync and unsafe fragment stop measurement',()=>{
+  const unavailable=browser(new Map(),root,'',true);
+  unavailable.handlers['[data-analytics-accept]click']();
+  assert.equal(unavailable.scripts.length,0);
+  const shared=new Map();
+  const a=browser(shared,root), b=browser(shared,root);
+  a.handlers['[data-analytics-accept]click']();
+  b.handlers.winstorage({key:pref});
+  assert.equal(b.scripts.length,1);
+  b.location.hash='private-value'; b.handlers.winhashchange();
+  b.click(play);assert.deepEqual(b.events(),[]);
+  a.handlers['[data-analytics-reject]click']();
+  b.handlers.winstorage({key:pref});
+  assert.equal(b.window['ga-disable-G-C91W80LP88'],true);
+  assert.equal(b.reloads(),1);
 });

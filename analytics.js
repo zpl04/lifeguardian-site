@@ -30,7 +30,10 @@
     'https://ageinplacetech.com', 'https://www.facebook.com', 'https://l.facebook.com',
     'https://m.facebook.com', 'https://facebook.com', 'https://www.youtube.com',
     'https://youtube.com', 'https://www.tiktok.com', 'https://x.com', 'https://t.co',
-    'https://www.google.com', 'https://www.bing.com']);
+    'https://www.google.com', 'https://www.google.co.uk', 'https://www.google.ca',
+    'https://www.google.com.au', 'https://www.google.de', 'https://www.google.fr',
+    'https://www.google.co.jp', 'https://www.google.co.in', 'https://www.bing.com',
+    'https://chatgpt.com']);
   const publicFragments = new Set(['#top', '#main', '#protection', '#setup', '#guides',
     '#questions', '#film', '#download', '#inactivity', '#sos', '#website-analytics',
     '#read', '#sensitivity', '#timing', '#sleep']);
@@ -39,25 +42,49 @@
     return path.endsWith('/index.html') ? path.slice(0, -'index.html'.length) : path;
   }
 
-  function campaignFor(url, path) {
-    const fields = [...url.searchParams];
-    const incoming = new Map(fields);
-    if (incoming.size !== fields.length) return null;
+  function campaignFor(url, path, stripDecorations = false) {
+    if (url.search.length > 1600) return null;
+    const pairs = [...url.searchParams];
+    const incoming = new Map(pairs);
+    if (incoming.size !== pairs.length) return null;
+    // These click IDs are removed from the real page URL before Google loads.
+    // They are never accepted in document.referrer, which this page cannot rewrite.
+    if (stripDecorations) {
+      for (const name of ['fbclid', 'gclid']) {
+        if (!incoming.has(name)) continue;
+        if (!/^[A-Za-z0-9_-]{1,512}$/.test(incoming.get(name))) return null;
+        incoming.delete(name);
+      }
+    }
+    if ([...incoming.keys()].some(name =>
+      !['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'].includes(name))) return null;
+
     const source = incoming.get('utm_source');
-    if (!fields.length) return incoming;
-    if (path === root && source === 'ageinplacetech' &&
-        fields.every(([k, v]) => ({utm_source: 'ageinplacetech', utm_medium: 'referral',
-          utm_campaign: 'press_release_20261119'})[k] === v)) return incoming;
-    if (incoming.size !== 4) return null;
     const medium = incoming.get('utm_medium');
     const campaign = incoming.get('utm_campaign');
     const content = incoming.get('utm_content');
+    if (!incoming.size) return incoming;
+    if (incoming.size === 1 && source === 'chatgpt.com') return incoming;
+    if (path === root && source === 'developer_test' && medium === 'manual' &&
+        campaign === 'ga4_verify_20261226' && content === undefined) return incoming;
+    if (path === root && source === 'ageinplacetech' &&
+        (medium === undefined || medium === 'referral') &&
+        (campaign === undefined || campaign === 'press_release_20261119') &&
+        content === undefined) return incoming;
     if (path === root + 'guides/' && source === 'medium' && medium === 'referral' &&
-        campaign === 'senior_safety' && content === 'older_adult_falls_alone') return incoming;
-    if (guides.includes(content) && path === root + 'guides/' + content + '/' &&
-        ['facebook', 'x', 'youtube', 'tiktok'].includes(source) &&
-        medium === 'social' && campaign === 'safety_health') return incoming;
+        campaign === 'senior_safety' && (content === undefined || content === 'older_adult_falls_alone'))
+      return incoming;
+
+    const article = guides.find(slug => path === root + 'guides/' + slug + '/');
+    if (article && ['facebook', 'x', 'youtube', 'tiktok'].includes(source) &&
+        medium === 'social' && campaign === 'safety_health' &&
+        (content === undefined || content === article)) return incoming;
     return null;
+  }
+
+  function cleanSearch(fields) {
+    const query = new URLSearchParams([...fields]).toString();
+    return query ? '?' + query : '';
   }
 
   function safeFragment(hash, path) {
@@ -74,8 +101,9 @@
       if (from.origin === location.origin) {
         const path = canonicalPath(from.pathname);
         if (path === '/' && !from.search && !from.hash) return from.origin + '/';
-        if (publicPaths.has(path) && safeFragment(from.hash, path) && campaignFor(from, path))
-          return from.origin + path;
+        if (!publicPaths.has(path) || !safeFragment(from.hash, path)) return null;
+        const fields = campaignFor(from, path);
+        if (fields && from.search === cleanSearch(fields)) return from.origin + path;
       } else if (publicOrigins.has(from.origin) && from.pathname === '/' && !from.hash && !from.search) {
         return from.origin + '/';
       }
@@ -85,14 +113,14 @@
 
   const here = new URL(location.href);
   const path = canonicalPath(here.pathname);
-  const fields = campaignFor(here, path);
+  const fields = publicPaths.has(path) ? campaignFor(here, path, true) : null;
   const referrer = safeReferrer(document.referrer);
   // The vendor script can inspect the real document. Fail closed when that
   // document could expose an unverified URL, even with explicit event parameters.
   const eligible = publicPaths.has(path) && fields !== null &&
     referrer !== null && safeFragment(here.hash, path);
   const page = new URL(path, here.origin);
-  for (const [name, value] of fields || []) page.searchParams.set(name, value);
+  page.search = fields ? cleanSearch(fields) : '';
   const context = {
     page_location: page.href, page_referrer: referrer || '',
     page_title: path.endsWith('/privacy.html') ? 'LifeGuardian Privacy Policy' :
@@ -103,7 +131,11 @@
     context[destination] = value;
   }
   function canMeasure() {
-    return eligible && safeFragment(location.hash, path);
+    if (!eligible) return false;
+    const actual = new URL(location.href);
+    return actual.origin === here.origin && actual.pathname === here.pathname &&
+      (actual.search === page.search || (!loaded && actual.search === here.search)) &&
+      safeFragment(actual.hash, path);
   }
   // Run before the vendor script registers any history listeners.
   window.addEventListener('hashchange', () => {
@@ -112,8 +144,16 @@
   const tag = function () { window.dataLayer.push(arguments); };
   function start() {
     if (!canMeasure()) return;
-    window[disabled] = false;
     if (loaded) return;
+    const actual = new URL(location.href);
+    if (actual.search !== page.search) {
+      actual.search = page.search;
+      try {
+        history.replaceState(history.state, '', actual.href);
+      } catch { return; }
+      if (location.href !== actual.href) return;
+    }
+    window[disabled] = false;
     loaded = true;
     window.dataLayer = window.dataLayer || [];
     window.gtag = tag;

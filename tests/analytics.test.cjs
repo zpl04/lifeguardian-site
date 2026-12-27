@@ -156,3 +156,37 @@ test('storage failure, cross-tab sync and unsafe fragment stop measurement',()=>
   assert.equal(b.window['ga-disable-G-C91W80LP88'],true);
   assert.equal(b.reloads(),1);
 });
+
+test('Cloudflare mirrors consent, campaign paths, cookie scope and Play events',()=>{
+  const cf='https://lifeguardian-site.pages.dev/';
+  const agree=new Map([[pref,'accepted']]);
+  const url=cf+'?utm_source=developer_test&utm_medium=manual&utm_campaign=ga4_verify_20261226';
+  const b=browser(agree,url);
+  assert.equal(b.scripts.length,1);
+  assert.equal(context(b).page_location,url);
+  assert.equal(context(b).cookie_path,'/');
+  b.click(play);
+  assert.deepEqual(b.events(),['google_play_download_click']);
+  assert.equal(browser(new Map(),url).scripts.length,0);
+  const article=cf+'guides/older-adult-falls-alone/';
+  assert.equal(context(browser(agree,article+'?utm_source=x&utm_medium=social&utm_campaign=safety_health',cf)).campaign_source,'x');
+  assert.equal(context(browser(agree,cf+'privacy.html')).page_location,cf+'privacy');
+  assert.equal(context(browser(agree,cf+'privacy')).page_location,cf+'privacy');
+  const dirty=cf+'?utm_source=chatgpt.com&fbclid=LOCAL_DEMO#film';
+  const clean=browser(agree,dirty);
+  assert.equal(clean.location.href,cf+'?utm_source=chatgpt.com#film');
+  assert.equal(browser(agree,cf+'?unknown=1').scripts.length,0);
+  assert.equal(browser(agree,cf,'https://www.google.com/private?q=personal').scripts.length,0);
+});
+test('production analytics is closed to previews, spoofed hosts, HTTP and development',()=>{
+  for(const url of [
+    'https://123.lifeguardian-site.pages.dev/',
+    'https://other.pages.dev/',
+    'https://lifeguardian-site.pages.dev.example.org/',
+    'http://lifeguardian-site.pages.dev/',
+    'http://127.0.0.1:8766/lifeguardian-site/',
+    'https://lifeguardian-site.pages.dev/lifeguardian-site/',
+    'https://zpl04.github.io/',
+    'https://lifeguardian-site.pages.dev/private/'
+  ]) assert.equal(browser(new Map([[pref,'accepted']]),url).scripts.length,0,url);
+});

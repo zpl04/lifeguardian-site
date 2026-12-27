@@ -19,12 +19,23 @@
   };
   window[disabled] = true;
 
-  const root = '/lifeguardian-site/';
+  const sites = new Map([
+    ['https://zpl04.github.io', '/lifeguardian-site/'],
+    ['https://lifeguardian-site.pages.dev', '/']
+  ]);
+  const root = sites.get(location.origin);
+  // Development, preview and arbitrary domains are outside production measurement.
+  if (!root) {
+    const preferences = document.querySelector('#analytics-preferences');
+    if (preferences) preferences.hidden = true;
+    return;
+  }
+  const privacyPath = root + (root === '/' ? 'privacy' : 'privacy.html');
   const guides = ['aging-parents-living-alone', 'parent-falls-alone', 'care-without-cameras',
     'phone-inactivity-alert', 'android-fall-detection', 'living-alone-checklist',
     'medical-alert-alternatives', 'long-distance-caregiving', 'android-emergency-sos',
     'privacy-friendly-safety-apps', 'older-adult-falls-alone', 'loss-of-consciousness-while-alone'];
-  const publicPaths = new Set([root, root + 'privacy.html', root + 'guides/',
+  const publicPaths = new Set([root, privacyPath, root + 'guides/',
     ...guides.map(slug => root + 'guides/' + slug + '/')]);
   const publicOrigins = new Set(['https://medium.com', 'https://www.ageinplacetech.com',
     'https://ageinplacetech.com', 'https://www.facebook.com', 'https://l.facebook.com',
@@ -39,6 +50,7 @@
     '#read', '#sensitivity', '#timing', '#sleep']);
 
   function canonicalPath(path) {
+    if (root === '/' && path === '/privacy.html') return privacyPath;
     return path.endsWith('/index.html') ? path.slice(0, -'index.html'.length) : path;
   }
 
@@ -123,7 +135,7 @@
   page.search = fields ? cleanSearch(fields) : '';
   const context = {
     page_location: page.href, page_referrer: referrer || '',
-    page_title: path.endsWith('/privacy.html') ? 'LifeGuardian Privacy Policy' :
+    page_title: path === privacyPath ? 'LifeGuardian Privacy Policy' :
       path === root ? 'LifeGuardian Website' : document.title
   };
   for (const [field, value] of fields || []) {
@@ -164,7 +176,7 @@
     tag('config', id, {
       ...context, send_page_view: true, allow_google_signals: false,
       allow_ad_personalization_signals: false, cookie_prefix: prefix,
-      cookie_domain: 'none', cookie_path: '/lifeguardian-site/',
+      cookie_domain: 'none', cookie_path: root,
       cookie_flags: 'SameSite=Lax;Secure'
     });
     const script = document.createElement('script');
@@ -180,7 +192,7 @@
       if (/^lgsite_ga(?:_[A-Z0-9]+)?$/.test(name)) names.add(name);
     }
     for (const name of names) {
-      for (const path of ['/lifeguardian-site/', '/lifeguardian-site', '/']) {
+      for (const path of (root === '/' ? ['/'] : [root, root.slice(0, -1), '/'])) {
         document.cookie = name + '=; Max-Age=0; Path=' + path + '; SameSite=Lax; Secure';
       }
     }

@@ -110,7 +110,13 @@ video.setAttribute('aria-hidden', 'true');
 filmButton.addEventListener('click', async () => {
   video.controls = true;
   video.removeAttribute('aria-hidden');
-  if (!video.getAttribute('src')) video.src = video.dataset.src;
+  if (!video.getAttribute('src')) {
+    // Pages can return the entire MP4 for Range requests. The GitHub copy
+    // contains the identical master and supports seeking before buffering ends.
+    video.src = location.origin === 'https://lifeguardian-site.pages.dev'
+      ? 'https://zpl04.github.io/lifeguardian-site/assets/lifeguardian-film.mp4'
+      : video.dataset.src;
+  }
   if (video.paused) { try { await video.play(); } catch { filmButton.textContent = 'Try playback again or use the video controls'; } }
   else video.pause();
 });
